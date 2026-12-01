@@ -1,0 +1,1847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trackee — carpool</title>
+<meta name="theme-color" content="#14213D" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1220" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Trackee: carpool with live traffic ETA, trip safety alerts, SOS and women-only rides.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="48x48" href="icons/favicon-48.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trackee">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root{
+    --ink:#14213D;
+    --asphalt:#2B2D42;
+    --amber:#F2A93B;
+    --cream:#F6F4EE;
+    --panel:#FFFFFF;
+    --line:#DEDACD;
+    --text:#1B1B1F;
+    --muted:#6B6E76;
+    --pilot:#2E7D5B;
+    --pilot-soft:#E4F1EA;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --cream:#0F1220; --panel:#181C2C; --line:#2A2F45; --text:#EDEDF2; --muted:#9295A6; --pilot-soft:#173327;
+    }
+  }
+  :root[data-theme="dark"]{
+    --cream:#0F1220; --panel:#181C2C; --line:#2A2F45; --text:#EDEDF2; --muted:#9295A6; --pilot-soft:#173327;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--cream);}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--text);
+    padding-top:env(safe-area-inset-top,0px);
+    padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+  .app{max-width:480px;margin:0 auto;padding:18px 18px 40px;}
+  header{display:flex;align-items:center;justify-content:space-between;padding:6px 2px 18px;}
+  .brand{font-size:22px;font-weight:700;letter-spacing:-0.01em;}
+  .brand span{color:var(--amber);}
+  .mode-toggle{display:flex;align-items:center;gap:10px;}
+  #modeLabel{font-size:13px;font-weight:600;color:var(--muted);min-width:64px;text-align:right;}
+  .switch{
+    width:52px;height:30px;border-radius:16px;border:none;background:var(--asphalt);
+    position:relative;cursor:pointer;padding:0;flex-shrink:0;transition:background .2s ease;
+  }
+  .switch.on{background:var(--pilot);}
+  .switch .knob{
+    position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;
+    background:var(--cream);transition:transform .2s ease;
+  }
+  .switch.on .knob{transform:translateX(22px);}
+
+  .map-panel{
+    background:var(--asphalt);border-radius:18px;padding:10px;margin-bottom:16px;overflow:hidden;
+  }
+  #mapContainer{width:100%;height:260px;border-radius:12px;background:#dfe3e6;}
+  .leaflet-container{font-family:inherit;border-radius:12px;}
+  .status-line{font-size:12px;color:var(--muted);padding:8px 2px 0;min-height:16px;}
+  .rider-marker{
+    background:var(--pilot);color:#fff;border-radius:50%;width:26px;height:26px;
+    display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;
+    border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);
+  }
+  .rider-marker.accepted{background:var(--muted);opacity:.5;}
+
+  .live-card{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:12px 14px;margin-bottom:14px;
+  }
+  .live-card.hidden{display:none;}
+  .live-badge{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--pilot);}
+  .live-dot{width:7px;height:7px;border-radius:50%;background:var(--pilot);animation:pulse 1.6s infinite;}
+  @keyframes pulse{0%{opacity:1;}50%{opacity:.3;}100%{opacity:1;}}
+  .live-eta{font-size:20px;font-weight:700;}
+  .live-sub{font-size:12px;color:var(--muted);margin-top:2px;}
+  .live-synced{font-size:11px;color:var(--muted);text-align:right;}
+
+  section.card{
+    background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    padding:16px;margin-bottom:14px;
+  }
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600;}
+  .field + .field{margin-top:12px;}
+  input[type=text]{
+    width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);
+    background:var(--cream);color:var(--text);font-size:15px;
+  }
+  input[type=text]:focus{outline:2px solid var(--amber);outline-offset:1px;}
+  button.primary{
+    width:100%;margin-top:16px;padding:13px;border:none;border-radius:10px;
+    background:var(--ink);color:#fff;font-size:15px;font-weight:700;cursor:pointer;
+  }
+  button.primary.pilot{background:var(--pilot);}
+  button.primary:active{opacity:.85;}
+
+  h2{font-size:15px;margin:0 0 10px;}
+  ul{list-style:none;margin:0;padding:0;}
+  li.row{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:10px 0;border-bottom:1px solid var(--line);
+  }
+  li.row:last-child{border-bottom:none;}
+  .who{font-weight:700;font-size:14px;}
+  .meta{font-size:12px;color:var(--muted);margin-top:2px;}
+  .accept-btn{
+    border:none;background:var(--pilot-soft);color:var(--pilot);font-weight:700;
+    padding:8px 12px;border-radius:8px;font-size:13px;cursor:pointer;flex-shrink:0;
+  }
+  .empty{color:var(--muted);font-size:13px;padding:6px 0;}
+  /* ---- Trip safety: off-route check-in and SOS ---- */
+  :root{--danger:#C0392B;--danger-soft:#FBE9E7;--danger-btn:#C0392B;}
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){--danger:#FF6B5E;--danger-soft:#3A1A18;}
+  }
+  :root[data-theme="dark"]{--danger:#FF6B5E;--danger-soft:#3A1A18;}
+
+  .app{padding-bottom:100px;}
+  input[type=tel]{
+    width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);
+    background:var(--cream);color:var(--text);font-size:15px;
+  }
+  input[type=tel]:focus{outline:2px solid var(--amber);outline-offset:1px;}
+  .contact-row + .contact-row{margin-top:8px;}
+
+  .trip-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;}
+  .trip-head h2{margin:0;}
+  .chip{font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--line);color:var(--muted);white-space:nowrap;}
+  .chip.ok{background:var(--pilot-soft);color:var(--pilot);}
+  .chip.warn{background:var(--danger-soft);color:var(--danger);}
+  .btn-row{display:flex;gap:8px;flex-wrap:wrap;}
+  button.solid,button.secondary,button.danger{
+    padding:12px 14px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;
+    flex:1 1 140px;border:1px solid transparent;
+  }
+  button.solid{background:var(--ink);color:#fff;}
+  button.secondary{background:var(--cream);color:var(--text);border-color:var(--line);}
+  button.danger{background:var(--danger-btn);color:#fff;}
+  button.solid:active,button.secondary:active,button.danger:active{opacity:.85;}
+  .trip-msg{font-size:13px;margin:10px 0 0;line-height:1.45;}
+  .trip-stats{font-size:12px;color:var(--muted);margin-top:6px;min-height:16px;}
+  .trip-note{font-size:12px;color:var(--muted);margin:10px 0 0;line-height:1.45;}
+  .sim-tools{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);}
+  .sim-tools .label{font-size:12px;color:var(--muted);font-weight:600;margin-bottom:8px;}
+
+  .overlay{
+    position:fixed;inset:0;background:rgba(8,10,18,.78);z-index:2000;
+    display:flex;align-items:center;justify-content:center;padding:18px;overflow-y:auto;
+  }
+  .modal{
+    background:var(--panel);color:var(--text);border-radius:18px;max-width:440px;width:100%;
+    padding:20px;border:1px solid var(--line);
+  }
+  .modal h3{margin:0 0 6px;font-size:20px;}
+  .modal p{margin:0 0 12px;font-size:14px;line-height:1.5;}
+  .countdown{font-size:48px;font-weight:800;color:var(--danger);text-align:center;margin:4px 0 6px;font-variant-numeric:tabular-nums;}
+  .big-link{display:block;text-align:center;text-decoration:none;padding:15px;border-radius:12px;font-size:16px;font-weight:800;margin-bottom:10px;}
+  .big-link.call{background:var(--danger-btn);color:#fff;}
+  .big-link.text{background:var(--ink);color:#fff;}
+  textarea.sos-msg{
+    width:100%;height:92px;padding:10px;border-radius:10px;border:1px solid var(--line);
+    background:var(--cream);color:var(--text);font:inherit;font-size:13px;resize:none;margin-bottom:10px;
+  }
+  .sos-fab{
+    position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:1200;
+    width:56px;height:56px;border-radius:50%;border:3px solid #fff;background:var(--danger-btn);color:#fff;
+    font-size:14px;font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer;
+  }
+
+  /* ---- Traffic-aware ETA ---- */
+  :root{--mid:#8A5A00;--mid-soft:#FFF1D6;}
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){--mid:#F2C46B;--mid-soft:#3A2D12;}
+  }
+  :root[data-theme="dark"]{--mid:#F2C46B;--mid-soft:#3A2D12;}
+  .chip.mid{background:var(--mid-soft);color:var(--mid);}
+  .traffic-delay{font-size:24px;font-weight:700;line-height:1.2;}
+  .traffic-sub{font-size:13px;color:var(--muted);margin-top:3px;}
+  .traffic-bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--line);margin:12px 0 2px;}
+  .traffic-bar span{display:block;height:100%;}
+  .traffic-bar .free{background:var(--pilot);}
+  .traffic-bar .delay{background:var(--amber);}
+  .traffic-bar .delay.heavy{background:var(--danger-btn);}
+  #trafficRefresh{width:100%;flex:none;margin-top:12px;}
+
+  /* ---- Women-only rides: verification ---- */
+  .wo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+  .vbadge{font-size:10px;font-weight:700;color:var(--pilot);background:var(--pilot-soft);padding:2px 7px;border-radius:999px;margin-left:6px;vertical-align:middle;white-space:nowrap;}
+  .switch.locked{opacity:.55;}
+  .v-modal{max-height:92vh;overflow-y:auto;}
+  .v-video-wrap{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3;}
+  .v-video-wrap video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block;}
+  .v-guide{position:absolute;top:10%;bottom:10%;left:28%;right:28%;border:3px dashed rgba(255,255,255,.75);border-radius:50%;pointer-events:none;}
+  .v-progress{height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin:12px 0 4px;}
+  .v-progress span{display:block;height:100%;width:0;background:var(--pilot);transition:width .25s;}
+  .v-check{display:flex;gap:10px;align-items:flex-start;font-size:13px;margin:12px 0;line-height:1.45;color:var(--text);font-weight:400;}
+  .v-check input{margin-top:3px;flex-shrink:0;}
+  .v-msg{padding:12px 14px;border-radius:12px;font-size:14px;line-height:1.5;margin:4px 0 10px;}
+  .v-msg.ok{background:var(--pilot-soft);color:var(--pilot);}
+  .v-msg.info{background:var(--mid-soft);color:var(--mid);}
+  select.v-select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--cream);color:var(--text);font-size:15px;}
+  .v-file{width:100%;font-size:14px;color:var(--text);}
+  .v-thumb{max-width:100%;max-height:150px;border-radius:10px;margin-top:8px;display:block;border:1px solid var(--line);}
+  .v-err{color:var(--danger);}
+
+  /* ---- Phone polish ---- */
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+  body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;
+       padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);}
+  button,.switch,select,input{touch-action:manipulation;}
+  button{font-family:inherit;}
+  input[type=text],input[type=tel],select.v-select{font-size:16px;min-height:46px;}   /* 16px stops iOS zooming into fields */
+  textarea.sos-msg{font-size:16px;}
+  button.solid,button.secondary,button.danger,button.primary{min-height:46px;}
+  .accept-btn{min-height:40px;min-width:76px;}
+  .switch{position:relative;}
+  .switch::after{content:"";position:absolute;inset:-8px -4px;}          /* bigger tap area, same look */
+  button:focus-visible,.switch:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--amber);outline-offset:2px;}
+  #mapContainer{height:clamp(220px,34vh,360px);}
+  .modal{max-height:calc(100dvh - 36px);overflow-y:auto;-webkit-overflow-scrolling:touch;}
+  .overlay{padding-top:max(18px,env(safe-area-inset-top,0px));padding-bottom:max(18px,env(safe-area-inset-bottom,0px));}
+  .app{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px));}
+  @media (max-width:340px){ .app{padding-left:12px;padding-right:12px;} .brand{font-size:20px;} #modeLabel{min-width:0;} }
+  @media (prefers-reduced-motion:reduce){ *{transition:none !important;animation:none !important;} }
+
+  .offline-bar{position:sticky;top:0;z-index:1500;margin:0 0 10px;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:600;
+               background:var(--mid-soft,#FFF1D6);color:var(--mid,#8A5A00);text-align:center;}
+  .install-card .install-row{display:flex;align-items:center;gap:12px;}
+  .install-card .install-ico{width:44px;height:44px;border-radius:10px;flex-shrink:0;}
+  .install-card .install-txt{flex:1;min-width:0;}
+  .install-card .install-txt b{display:block;font-size:14px;}
+  .install-card .install-txt span{font-size:12px;color:var(--muted);line-height:1.4;display:block;margin-top:2px;}
+  .install-x{border:none;background:none;color:var(--muted);font-size:22px;line-height:1;padding:6px 8px;cursor:pointer;min-height:40px;}
+  @media (display-mode:standalone){ #installCard{display:none !important;} }
+
+  .hidden{display:none;}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">Trackee</div>
+    <div class="mode-toggle">
+      <span id="modeLabel">Passenger</span>
+      <button id="pilotToggle" class="switch" role="switch" aria-checked="false" aria-label="Toggle pilot mode">
+        <span class="knob"></span>
+      </button>
+    </div>
+  </header>
+  <div class="offline-bar hidden" id="offlineBar" role="status">You are offline. Maps, search and traffic need a connection.</div>
+  <section class="card install-card hidden" id="installCard" aria-label="Install Trackee">
+    <div class="install-row">
+      <img class="install-ico" src="icons/icon-192.png" alt="" width="44" height="44">
+      <div class="install-txt"><b>Install Trackee</b><span id="installHint">Add it to your home screen to open it like an app.</span></div>
+      <button class="install-x" id="installX" aria-label="Dismiss">×</button>
+    </div>
+    <div class="btn-row" style="margin-top:10px"><button class="solid" id="installBtn">Install</button></div>
+  </section>
+
+
+  <div class="map-panel">
+    <div id="mapContainer"></div>
+    <div class="status-line" id="statusLine">Enter a start and destination, then tap the button below.</div>
+  </div>
+
+  <div class="live-card hidden" id="liveCard">
+    <div>
+      <div class="live-badge"><span class="live-dot"></span>LIVE</div>
+      <div class="live-eta" id="liveEta">—</div>
+      <div class="live-sub" id="liveSub">—</div>
+    </div>
+    <div class="live-synced" id="liveSynced">—</div>
+  </div>
+
+  <section class="card">
+    <div class="field">
+      <label for="startInput">Start point</label>
+      <input type="text" id="startInput" placeholder="e.g. Indiranagar, Bengaluru">
+    </div>
+    <div class="field">
+      <label for="endInput">Destination</label>
+      <input type="text" id="endInput" placeholder="e.g. Whitefield, Bengaluru">
+    </div>
+    <button class="primary" id="actionBtn">Find a ride</button>
+  </section>
+
+  <section class="card" id="womenCard" aria-labelledby="womenTitle">
+    <div class="trip-head">
+      <h2 id="womenTitle">Women-only rides</h2>
+      <span class="chip" id="verifyChip">Not verified</span>
+    </div>
+    <div class="wo-row">
+      <div>
+        <div class="who">Show verified women only</div>
+        <div class="meta" id="woHint">Verify first to turn this on.</div>
+      </div>
+      <button id="woToggle" class="switch" role="switch" aria-checked="false" aria-label="Women-only rides"><span class="knob"></span></button>
+    </div>
+    <div class="btn-row" style="margin-top:12px">
+      <button class="secondary" id="verifyBtn">Verify with face scan or document</button>
+    </div>
+    <button class="secondary hidden" id="verifyClear" style="margin-top:8px;width:100%">Remove my verification</button>
+    <p class="trip-note" id="woNote"></p>
+  </section>
+
+  <section class="card hidden" id="trafficCard" aria-labelledby="trafficTitle">
+    <div class="trip-head">
+      <h2 id="trafficTitle">Traffic on this route</h2>
+      <span class="chip" id="trafficChip">Checking</span>
+    </div>
+    <div class="traffic-delay" id="trafficDelay">—</div>
+    <div class="traffic-sub" id="trafficSub">—</div>
+    <div class="traffic-bar" aria-hidden="true"><span class="free" id="trafficBarFree"></span><span class="delay" id="trafficBarDelay"></span></div>
+    <p class="trip-note" id="trafficSource"></p>
+    <p class="trip-note" id="trafficModel"></p>
+    <button class="secondary" id="trafficRefresh">Refresh traffic</button>
+  </section>
+
+  <section class="card hidden" id="tripCard" aria-labelledby="tripTitle">
+    <div class="trip-head">
+      <h2 id="tripTitle">Trip safety</h2>
+      <span class="chip" id="tripChip">Ready</span>
+    </div>
+    <div class="btn-row">
+      <button class="solid" id="tripStartBtn">Start trip with GPS</button>
+      <button class="secondary" id="tripSimBtn">Simulate a trip</button>
+      <button class="secondary hidden" id="tripEndBtn">End trip</button>
+    </div>
+    <p class="trip-msg" id="tripMsg"></p>
+    <div class="trip-stats" id="tripStats"></div>
+    <div class="sim-tools hidden" id="simTools">
+      <div class="label">Simulation controls</div>
+      <div class="btn-row">
+        <button class="secondary" id="simDriftBtn">Drift off route</button>
+        <button class="secondary" id="simStopBtn">Stop the car</button>
+      </div>
+    </div>
+    <p class="trip-note">While a trip runs, Trackee checks that you stay near the planned route and that the car keeps moving. If something looks wrong it asks "Are you OK?" and, with no answer, opens emergency options. This supports, but does not replace, calling 112.</p>
+  </section>
+
+  <section class="card" id="passengerPanel">
+    <h2>Pilots along this route</h2>
+    <ul id="pilotList"></ul>
+  </section>
+
+  <section class="card hidden" id="pilotPanel">
+    <h2>Riders requesting your route</h2>
+    <ul id="requestList"></ul>
+  </section>
+
+  <section class="card hidden" id="acceptedPanel">
+    <h2>Your accepted passengers</h2>
+    <ul id="acceptedList"><li class="empty">None yet — accept a rider above.</li></ul>
+  </section>
+
+  <section class="card" id="contactsCard" aria-labelledby="contactsTitle">
+    <h2 id="contactsTitle">Trusted contacts</h2>
+    <div class="contact-row"><input type="tel" id="contact1" inputmode="tel" autocomplete="off" placeholder="Contact 1 phone, e.g. +91 98765 43210" aria-label="Trusted contact 1 phone number"></div>
+    <div class="contact-row"><input type="tel" id="contact2" inputmode="tel" autocomplete="off" placeholder="Contact 2 phone (optional)" aria-label="Trusted contact 2 phone number"></div>
+    <div class="contact-row"><input type="tel" id="contact3" inputmode="tel" autocomplete="off" placeholder="Contact 3 phone (optional)" aria-label="Trusted contact 3 phone number"></div>
+    <p class="trip-note">Saved only on this device. In an emergency, your phone's messaging app opens with your live location written out for these contacts. You still have to tap send.</p>
+  </section>
+</div>
+
+<button class="sos-fab" id="sosFab" aria-label="SOS, open emergency options">SOS</button>
+
+<div class="overlay hidden" id="checkinOverlay" role="alertdialog" aria-modal="true" aria-labelledby="ciTitle" aria-describedby="ciReason">
+  <div class="modal">
+    <h3 id="ciTitle">Are you OK?</h3>
+    <p id="ciReason"></p>
+    <div class="countdown" id="ciCount" aria-live="polite">30</div>
+    <p class="trip-note" style="text-align:center;margin:0 0 14px">If you do not respond, emergency options will open.</p>
+    <div class="btn-row">
+      <button class="secondary" id="ciOk">I'm OK</button>
+      <button class="danger" id="ciHelp">I need help</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="verifyOverlay" role="dialog" aria-modal="true" aria-labelledby="vTitle">
+  <div class="modal v-modal">
+    <h3 id="vTitle">Verify for women-only rides</h3>
+
+    <div id="vConsent">
+      <p>Women-only rides are for verified women. You can verify with a quick face scan, or with an official document.</p>
+      <p class="trip-note" id="vPrivacy" style="margin-top:0"></p>
+      <label class="v-check"><input type="checkbox" id="vAgree"><span>I agree to a face scan for this check.</span></label>
+      <div class="btn-row">
+        <button class="solid" id="vStartScan" disabled>Start face scan</button>
+        <button class="secondary" id="vToDoc">Use a document instead</button>
+      </div>
+      <div class="btn-row" style="margin-top:8px"><button class="secondary" id="vCancel1">Cancel</button></div>
+    </div>
+
+    <div id="vScan" class="hidden">
+      <div class="v-video-wrap"><video id="vVideo" playsinline muted autoplay></video><div class="v-guide"></div></div>
+      <div class="v-progress"><span id="vBar"></span></div>
+      <p class="trip-note" id="vScanMsg" aria-live="polite" style="margin-top:4px"></p>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="solid" id="vCapture" disabled>Check now</button>
+        <button class="secondary" id="vCancel2">Cancel</button>
+      </div>
+    </div>
+
+    <div id="vResult" class="hidden">
+      <div class="v-msg" id="vResultMsg" role="status"></div>
+      <p class="trip-note" id="vScore" style="margin-top:0"></p>
+      <div class="btn-row">
+        <button class="solid" id="vDone">Done</button>
+        <button class="secondary" id="vRetry">Try the scan again</button>
+        <button class="secondary" id="vResultDoc">Use a document</button>
+      </div>
+    </div>
+
+    <div id="vDoc" class="hidden">
+      <p>Upload an official document that states your gender. A person can then confirm it.</p>
+      <label for="vDocType">Document type</label>
+      <select id="vDocType" class="v-select">
+        <option value="aadhaar-masked">Aadhaar (masked copy)</option>
+        <option value="passport">Passport</option>
+        <option value="voter-id">Voter ID (EPIC)</option>
+        <option value="other-gov-id">Other official ID that states gender</option>
+      </select>
+      <label for="vDocFile" style="margin-top:12px">Photo or PDF of the document</label>
+      <input type="file" id="vDocFile" class="v-file" accept="image/jpeg,image/png,image/webp,application/pdf">
+      <img id="vDocThumb" class="v-thumb hidden" alt="Preview of the selected document">
+      <p class="trip-note v-err" id="vDocErr" role="alert"></p>
+      <p class="trip-note">Cover any details we do not need, such as an ID number. The name and gender must stay readable.</p>
+      <p class="trip-note" id="vDocPrivacy"></p>
+      <label class="v-check"><input type="checkbox" id="vDocAgree"><span>I agree to share this document for verification.</span></label>
+      <div class="btn-row">
+        <button class="solid" id="vDocSubmit" disabled>Submit document</button>
+        <button class="secondary" id="vBackConsent">Back</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="sosOverlay" role="dialog" aria-modal="true" aria-labelledby="sosTitle">
+  <div class="modal">
+    <h3 id="sosTitle">Emergency options</h3>
+    <p id="sosWhy"></p>
+    <a class="big-link call" id="sosCall" href="tel:112">Call 112 (emergency)</a>
+    <a class="big-link text" id="sosSms" href="#">Text my location to trusted contacts</a>
+    <p class="trip-note" id="sosContactsNote" style="margin:0 0 10px"></p>
+    <textarea class="sos-msg" id="sosMsg" readonly aria-label="Emergency message"></textarea>
+    <div class="btn-row">
+      <button class="secondary" id="sosCopy">Copy location message</button>
+      <button class="secondary" id="sosClose">Close</button>
+    </div>
+    <p class="trip-note" style="margin-top:14px">Your phone opens the messaging app with this text ready. Trackee cannot send it for you.</p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  // ---------------------------------------------------------------
+  // CONFIG — change this to your real email. Nominatim's usage policy
+  // requires apps to identify themselves. A page opened from a file
+  // can't set a User-Agent or send a Referer, so the `email` query
+  // parameter is the sanctioned way to identify yourself instead.
+  // ---------------------------------------------------------------
+  var CONTACT_EMAIL = 'rayyanismail2412@gmail.com';
+  var ROUTE_CACHE_TTL_MS = 120 * 1000; // re-fetch routes after this long, to stay "live"
+
+  // Free CARTO basemap key — request one at https://carto.com/basemaps/apikey
+  // (emailed back instantly, no account needed). Paste it between the quotes.
+  var CARTO_API_KEY = 'cb1_4aew_1_b73919bec9eaa044aa3f7f56';
+
+  // ---------------------------------------------------------------
+  // LIVE TRAFFIC (recommended). Get a free key at https://developer.tomtom.com
+  // (no credit card; TomTom's free plan includes 20,000 routing requests a
+  // month) and paste it between the quotes. Without a key, Trackee falls back
+  // to a typical-pattern estimate for the time of day.
+  // The key is visible to anyone who views this page's source, so use a key
+  // created just for this site.
+  // ---------------------------------------------------------------
+  var TOMTOM_API_KEY = '';
+  var TRAFFIC_REFRESH_MS = 5 * 60 * 1000; // how often to re-check traffic while a route is on screen
+
+  // ---------------------------------------------------------------
+  // WOMEN-ONLY VERIFICATION
+  // VERIFICATION_ENDPOINT: where uploaded documents are sent for a person to review.
+  // Leave it empty for demo mode: documents never leave the device and verification is
+  // only remembered in this browser, which anyone can edit. A real launch needs a server
+  // that (1) receives a multipart POST with fields "document" (file) and "type", and
+  // (2) answers JSON {"status":"approved"}, {"status":"pending"} or {"status":"rejected"}.
+  // FACE_* paths: the face-scan files that sit next to this page (the vendor folder).
+  // ---------------------------------------------------------------
+  var VERIFICATION_ENDPOINT = '';
+  var FACE_LIB_PATH = 'vendor/face-api.js';
+  var FACE_MODEL_PATH = 'vendor/models';
+
+  // Bengaluru default center — change if your users are elsewhere
+  var map = L.map('mapContainer').setView([12.9716, 77.5946], 12);
+
+  // Map tiles. tile.openstreetmap.org requires a Referer header, which
+  // browsers don't send for pages opened from disk (file://), so in that
+  // case start with the CARTO tiles. Over http(s), try OSM first and
+  // fall back to CARTO if the OSM server starts rejecting tiles.
+  function cartoLayer(){
+    var keyParam = CARTO_API_KEY ? '?key=' + encodeURIComponent(CARTO_API_KEY) : '';
+    return L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png' + keyParam, {
+      maxZoom: 19,
+      subdomains: 'abcd',
+      attribution: '&copy; OpenStreetMap contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    });
+  }
+
+  if (location.protocol === 'file:') {
+    cartoLayer().addTo(map);
+  } else {
+    var primaryTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    var usingFallback = false;
+    var tileErrorCount = 0;
+    primaryTiles.on('tileerror', function(){
+      tileErrorCount++;
+      if (!usingFallback && tileErrorCount > 6) {
+        usingFallback = true;
+        map.removeLayer(primaryTiles);
+        cartoLayer().addTo(map);
+        setStatus('Switched to a backup map provider (primary tile server was rate-limiting).');
+      }
+    });
+  }
+
+  var startIcon = L.divIcon({className:'', html:'<div style="background:#F2A93B;width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize:[16,16]});
+  var endIcon = L.divIcon({className:'', html:'<div style="background:#EF6461;width:16px;height:16px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize:[16,16]});
+
+  var startMarker = null, endMarker = null, routeLine = null, riderMarkers = [];
+  var statusLine = document.getElementById('statusLine');
+
+  function setStatus(msg){ statusLine.textContent = msg; }
+
+  // ---------------------------------------------------------------
+  // Geocoding (Nominatim) — called directly from the browser.
+  // Replaces the old /api/geocode endpoint in app.py, including its
+  // in-memory cache and its 1-request-per-second self rate limit.
+  // ---------------------------------------------------------------
+  var geocodeCache = {};
+  var nominatimQueue = Promise.resolve();
+  var lastNominatimCall = 0;
+
+  function geocode(query){
+    if (geocodeCache[query]) return Promise.resolve(geocodeCache[query]);
+
+    // Chain every lookup onto a queue so calls are spaced >= 1s apart.
+    var job = nominatimQueue.then(function(){
+      var wait = 1000 - (Date.now() - lastNominatimCall);
+      return new Promise(function(resolve){ setTimeout(resolve, Math.max(0, wait)); });
+    }).then(function(){
+      lastNominatimCall = Date.now();
+      var url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1' +
+                '&email=' + encodeURIComponent(CONTACT_EMAIL) +
+                '&q=' + encodeURIComponent(query);
+      return fetch(url);
+    }).then(function(r){
+      if (!r.ok) throw new Error('geocoder unavailable');
+      return r.json();
+    }).then(function(results){
+      if (!results.length) throw new Error('not found: ' + query);
+      var data = {
+        lat: parseFloat(results[0].lat),
+        lon: parseFloat(results[0].lon),
+        name: results[0].display_name
+      };
+      geocodeCache[query] = data;
+      return data;
+    });
+
+    // Keep the queue alive even if this job fails.
+    nominatimQueue = job.catch(function(){});
+    return job;
+  }
+
+  // ---------------------------------------------------------------
+  // Routing (OSRM public demo server) — called directly from the browser.
+  // Replaces the old /api/route endpoint, including its 2-minute cache.
+  // ---------------------------------------------------------------
+  var routeCache = {};
+
+  function fetchRoute(a, b){
+    var key = a.lat + ',' + a.lon + '-' + b.lat + ',' + b.lon;
+    var cached = routeCache[key];
+    if (cached && Date.now() - cached.t < ROUTE_CACHE_TTL_MS) {
+      return Promise.resolve(cached.data);
+    }
+
+    var url = 'https://router.project-osrm.org/route/v1/driving/' +
+              a.lon + ',' + a.lat + ';' + b.lon + ',' + b.lat +
+              '?overview=full&geometries=geojson';
+
+    return fetch(url).then(function(r){
+      if (!r.ok) throw new Error('router unavailable (' + r.status + ')');
+      return r.json();
+    }).then(function(body){
+      if (!body.routes || !body.routes.length) throw new Error('no route found');
+      var r = body.routes[0];
+      var data = {
+        // GeoJSON is [lon, lat]; Leaflet wants [lat, lon]
+        coords: r.geometry.coordinates.map(function(c){ return [c[1], c[0]]; }),
+        durationSec: r.duration,
+        distanceM: r.distance
+      };
+      routeCache[key] = { t: Date.now(), data: data };
+      return data;
+    });
+  }
+  // To add real-time traffic later (e.g. TomTom), swap out fetchRoute().
+  // Note: an API key placed here is visible to anyone who opens the file.
+
+  // --- Live ETA ticking + auto-refresh state ---
+  var liveCard = document.getElementById('liveCard');
+  var liveEta = document.getElementById('liveEta');
+  var liveSub = document.getElementById('liveSub');
+  var liveSynced = document.getElementById('liveSynced');
+  var arrivalTimestamp = null;
+  var lastSyncedAt = null;
+  var currentDistanceM = null;
+  var tickInterval = null;
+  var refreshInterval = null;
+  var currentPair = null; // {a, b} for auto-refresh
+
+  function fmtClock(d){
+    return d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  }
+  function fmtDuration(sec){
+    var m = Math.round(sec/60);
+    if (m < 1) return '<1 min';
+    if (m < 60) return m + ' min';
+    return Math.floor(m/60) + 'h ' + (m%60) + 'm';
+  }
+
+  function tickLive(){
+    if (!arrivalTimestamp) return;
+    var now = Date.now();
+    var remainingSec = Math.max(0, Math.round((arrivalTimestamp - now)/1000));
+    liveEta.textContent = remainingSec <= 0 ? 'Arriving now' : fmtDuration(remainingSec) + ' away';
+    var distKm = currentDistanceM ? (currentDistanceM/1000).toFixed(1) + ' km · ' : '';
+    liveSub.textContent = distKm + 'ETA ' + fmtClock(new Date(arrivalTimestamp));
+    var agoSec = Math.round((now - lastSyncedAt)/1000);
+    liveSynced.textContent = 'synced ' + (agoSec < 5 ? 'just now' : agoSec + 's ago');
+  }
+
+  function startLiveTracking(durationSec, distanceM){
+    arrivalTimestamp = Date.now() + durationSec*1000;
+    currentDistanceM = distanceM;
+    lastSyncedAt = Date.now();
+    liveCard.classList.remove('hidden');
+    tickLive();
+    if (tickInterval) clearInterval(tickInterval);
+    tickInterval = setInterval(tickLive, 1000);
+  }
+
+  function stopLiveTracking(){
+    liveCard.classList.add('hidden');
+    arrivalTimestamp = null;
+    if (tickInterval) clearInterval(tickInterval);
+    if (refreshInterval) clearInterval(refreshInterval);
+  }
+
+  function clearRoute(){
+    tripReset();
+    resetTraffic();
+    if (startMarker) map.removeLayer(startMarker);
+    if (endMarker) map.removeLayer(endMarker);
+    if (routeLine) map.removeLayer(routeLine);
+    riderMarkers.forEach(function(m){ map.removeLayer(m); });
+    riderMarkers = [];
+    stopLiveTracking();
+  }
+
+  function pointAt(coords, fraction){
+    var i = Math.min(coords.length - 1, Math.floor(coords.length * fraction));
+    return coords[i];
+  }
+
+  function plotRiders(coords, names){
+    visibleFor(names, womenOnly).forEach(function(item, i){
+      var frac = 0.25 + i * 0.25;
+      var pt = pointAt(coords, frac);
+      var icon = L.divIcon({className:'', html:'<div class="rider-marker">'+item.name.charAt(0)+'</div>', iconSize:[26,26]});
+      var m = L.marker(pt, {icon: icon}).addTo(map).bindPopup('<b>'+item.name+'</b><br>'+(item.meta||item.car));
+      riderMarkers.push(m);
+      item._marker = m;
+      item._pt = pt;
+    });
+  }
+  var isPilot = false;
+  try { isPilot = localStorage.getItem('commute_pilot') === '1'; } catch(e){}
+
+  var toggle = document.getElementById('pilotToggle');
+  var modeLabel = document.getElementById('modeLabel');
+  var actionBtn = document.getElementById('actionBtn');
+  var passengerPanel = document.getElementById('passengerPanel');
+  var pilotPanel = document.getElementById('pilotPanel');
+  var acceptedPanel = document.getElementById('acceptedPanel');
+  var startInput = document.getElementById('startInput');
+  var endInput = document.getElementById('endInput');
+
+  var mockPilots = [
+    {name:'Vikram S.', car:'Silver Swift Dzire', meta:'4 min away · 2 seats free'},
+    {name:'Ananya R.', w:true, car:'White Nexon', meta:'9 min away · 1 seat free'},
+    {name:'Farhan K.', car:'Grey Baleno', meta:'12 min away · 3 seats free'}
+  ];
+  var mockRequests = [
+    {name:'Priya M.', w:true, meta:'0.3 km off your route · wants Indiranagar → Whitefield', x:120, y:120},
+    {name:'Devansh T.', meta:'0.6 km off your route · wants HAL → Whitefield', x:250, y:70},
+    {name:'Meera J.', w:true, meta:'On your route · wants ITPL → Whitefield', x:300, y:50}
+  ];
+
+  function renderList(ul, items, opts){
+    ul.innerHTML = '';
+    items = visibleFor(items, womenOnly);
+    if (!items.length) {
+      var em = document.createElement('li'); em.className = 'row';
+      em.innerHTML = '<div class="meta">' + (womenOnly ? 'No verified women nearby right now.' : 'Nobody nearby right now.') + '</div>';
+      ul.appendChild(em); return;
+    }
+    items.forEach(function(item, i){
+      var li = document.createElement('li');
+      li.className = 'row';
+      var left = document.createElement('div');
+      left.innerHTML = '<div class="who">'+item.name+'</div><div class="meta">'+(item.car||item.meta)+'</div>';
+      li.appendChild(left);
+      if (opts && opts.accept) {
+        var btn = document.createElement('button');
+        btn.className = 'accept-btn';
+        btn.textContent = 'Accept';
+        btn.onclick = function(){ acceptRider(item, i); };
+        li.appendChild(btn);
+      } else if (opts && opts.request) {
+        var btn2 = document.createElement('button');
+        btn2.className = 'accept-btn';
+        btn2.textContent = 'Request';
+        li.appendChild(btn2);
+      }
+      ul.appendChild(li);
+    });
+  }
+
+  function acceptRider(item, i){
+    mockRequests.splice(mockRequests.indexOf(item),1);
+    renderList(document.getElementById('requestList'), mockRequests, {accept:true});
+    if (item._marker) {
+      item._marker.setIcon(L.divIcon({className:'', html:'<div class="rider-marker accepted">'+item.name.charAt(0)+'</div>', iconSize:[26,26]}));
+    }
+    var list = document.getElementById('acceptedList');
+    if (list.querySelector('.empty')) list.innerHTML = '';
+    var li = document.createElement('li');
+    li.className = 'row';
+    li.innerHTML = '<div class="who">'+item.name+'</div><div class="meta">'+item.meta+'</div>';
+    list.appendChild(li);
+  }
+
+  function applyMode(){
+    toggle.classList.toggle('on', isPilot);
+    toggle.setAttribute('aria-checked', isPilot ? 'true' : 'false');
+    modeLabel.textContent = isPilot ? 'Pilot' : 'Passenger';
+    actionBtn.textContent = isPilot ? 'Publish route' : 'Find a ride';
+    actionBtn.classList.toggle('pilot', isPilot);
+    passengerPanel.classList.toggle('hidden', isPilot);
+    pilotPanel.classList.toggle('hidden', !isPilot);
+    acceptedPanel.classList.toggle('hidden', !isPilot);
+  }
+
+  toggle.addEventListener('click', function(){
+    isPilot = !isPilot;
+    try { localStorage.setItem('commute_pilot', isPilot ? '1':'0'); } catch(e){}
+    applyMode();
+  });
+
+  actionBtn.addEventListener('click', function(){
+    var startQ = startInput.value.trim();
+    var endQ = endInput.value.trim();
+    if (!startQ || !endQ) { setStatus('Enter both a start point and a destination.'); return; }
+    if (trip.active) { setStatus('A trip is in progress. End it before planning another route.'); return; }
+
+    clearRoute();
+    actionBtn.disabled = true;
+    setStatus('Locating addresses…');
+
+    Promise.all([geocode(startQ), geocode(endQ)]).then(function(pts){
+      var a = pts[0], b = pts[1];
+      currentPair = {a:a, b:b};
+      startMarker = L.marker([a.lat, a.lon], {icon: startIcon}).addTo(map).bindPopup('Start: ' + startQ);
+      endMarker = L.marker([b.lat, b.lon], {icon: endIcon}).addTo(map).bindPopup('Destination: ' + endQ);
+      setStatus('Drawing route…');
+      return getTrafficRoute(a, b).then(function(route){
+        routeLine = L.polyline(route.coords, {color:'#F2A93B', weight:4, dashArray:'1 8', lineCap:'round'}).addTo(map);
+        map.fitBounds(routeLine.getBounds(), {padding:[24,24]});
+        if (isPilot) {
+          plotRiders(route.coords, mockRequests);
+          setStatus('Route published. Riders near this route are shown on the map.');
+        } else {
+          plotRiders(route.coords, mockPilots);
+          setStatus('Pilots on this route are shown on the map.');
+        }
+        plannedRoute = route;
+        lastInfo = makeTrafficInfo(route, new Date());
+        renderTraffic(lastInfo);
+        startLiveTracking(lastInfo.finalSec, route.distanceM);
+        setTripRoute(route, startQ, endQ);
+        // Re-sync with the live road network every 60s — recomputes if
+        // the chosen route/duration has shifted since the last query.
+        refreshInterval = setInterval(function(){
+          if (!document.hidden) refreshTraffic(false);
+        }, TRAFFIC_REFRESH_MS);
+      });
+    }).catch(function(err){
+      console.error('Route lookup failed:', err);
+      setStatus('Could not draw a route: ' + err.message);
+    }).finally(function(){
+      actionBtn.disabled = false;
+    });
+  });
+
+  // ===============================================================
+  // TRIP SAFETY: off-route detection, "Are you OK?" check-in, SOS
+  // ===============================================================
+  // Everything between the safety-core markers is plain logic with no
+  // page dependencies, so it can be tested on its own.
+
+  // <safety-core>
+  var SAFETY = {
+    OFF_ROUTE_M: 300,      // farther than this from the planned route counts as off route
+    OFF_ROUTE_SECS: 45,    // ...and it must last this long (trip time) before we ask
+    STOP_RADIUS_M: 40,     // staying within this radius...
+    STOP_SECS: 300,        // ...for this long counts as an unexplained stop
+    ARRIVE_M: 120,         // within this of the destination means arrived
+    SNOOZE_SECS: 240,      // after "I'm OK", wait this long (trip time) before asking again
+    CHECKIN_SECS: 30,      // real seconds the rider has to answer before emergency options open
+    MAX_ACCURACY_M: 150,   // GPS fixes less accurate than this are ignored
+    SIM_SPEEDUP: 12,       // simulated trips run this many times faster than real time
+    SIM_SPEED_MPS: 11      // simulated car speed, about 40 km/h
+  };
+
+  function toRad(d){ return d * Math.PI / 180; }
+
+  function haversineM(a, b){ // a, b are [lat, lon]
+    var dLat = toRad(b[0] - a[0]), dLon = toRad(b[1] - a[1]);
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+
+  // Shortest distance in metres from point p to the route polyline. Uses a flat
+  // projection centred on p, which is accurate to well under 1% at city scale.
+  function distToRouteM(p, coords){
+    if (coords.length < 2) return coords.length ? haversineM(p, coords[0]) : Infinity;
+    var kLat = 111320, kLon = 111320 * Math.cos(toRad(p[0]));
+    var best = Infinity;
+    for (var i = 0; i < coords.length - 1; i++){
+      var ax = (coords[i][1] - p[1]) * kLon,     ay = (coords[i][0] - p[0]) * kLat;
+      var bx = (coords[i + 1][1] - p[1]) * kLon, by = (coords[i + 1][0] - p[0]) * kLat;
+      var dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      var t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      var cx = ax + t * dx, cy = ay + t * dy;
+      var d = Math.sqrt(cx * cx + cy * cy);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function prepareRoute(coords){
+    var cum = [0];
+    for (var i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversineM(coords[i - 1], coords[i]));
+    return { coords: coords, cum: cum, total: cum[cum.length - 1] };
+  }
+
+  // Position d metres along the route, plus the unit normal (east, north) pointing
+  // to the right of travel, used to push the simulated car sideways.
+  function pointAlong(rt, d){
+    d = Math.max(0, Math.min(rt.total, d));
+    var i = 1;
+    while (i < rt.cum.length - 1 && rt.cum[i] < d) i++;
+    var a = rt.coords[i - 1], b = rt.coords[i];
+    var segLen = rt.cum[i] - rt.cum[i - 1];
+    var f = segLen > 0 ? (d - rt.cum[i - 1]) / segLen : 0;
+    var lat = a[0] + (b[0] - a[0]) * f, lon = a[1] + (b[1] - a[1]) * f;
+    var kLat = 111320, kLon = 111320 * Math.cos(toRad(lat));
+    var east = (b[1] - a[1]) * kLon, north = (b[0] - a[0]) * kLat;
+    var len = Math.sqrt(east * east + north * north) || 1;
+    return { pos: [lat, lon], nx: north / len, ny: -east / len };
+  }
+
+  // Watches a stream of positions (with a trip-time in seconds) and reports
+  // 'ok', 'off-route', 'stopped' or 'arrived'.
+  function createMonitor(rt, cfg){
+    var offSince = null, win = [], snoozeUntil = -Infinity;
+    var start = rt.coords[0], dest = rt.coords[rt.coords.length - 1];
+    var leftStart = rt.total < 4 * cfg.ARRIVE_M; // very short trips count as already under way
+    return {
+      update: function(pos, t){
+        var dist = distToRouteM(pos, rt.coords);
+        if (!leftStart && haversineM(pos, start) > 2 * cfg.ARRIVE_M) leftStart = true;
+        if (leftStart && haversineM(pos, dest) <= cfg.ARRIVE_M) return { type: 'arrived', dist: dist, off: false };
+
+        if (dist > cfg.OFF_ROUTE_M) { if (offSince === null) offSince = t; } else { offSince = null; }
+
+        win.push({ t: t, p: pos });
+        while (win.length > 1 && win[1].t <= t - cfg.STOP_SECS) win.shift();
+        var stopped = (t - win[0].t >= cfg.STOP_SECS) &&
+                      win.every(function(w){ return haversineM(w.p, pos) <= cfg.STOP_RADIUS_M; });
+
+        var res = { type: 'ok', dist: dist, off: offSince !== null };
+        if (t >= snoozeUntil) {
+          if (offSince !== null && t - offSince >= cfg.OFF_ROUTE_SECS) res.type = 'off-route';
+          else if (stopped) res.type = 'stopped';
+        }
+        return res;
+      },
+      snooze: function(t){ snoozeUntil = t + cfg.SNOOZE_SECS; }
+    };
+  }
+  // </safety-core>
+
+  // ---------- page wiring ----------
+  var tripCard = document.getElementById('tripCard');
+  var tripChip = document.getElementById('tripChip');
+  var tripMsg = document.getElementById('tripMsg');
+  var tripStats = document.getElementById('tripStats');
+  var tripStartBtn = document.getElementById('tripStartBtn');
+  var tripSimBtn = document.getElementById('tripSimBtn');
+  var tripEndBtn = document.getElementById('tripEndBtn');
+  var simTools = document.getElementById('simTools');
+  var simDriftBtn = document.getElementById('simDriftBtn');
+  var simStopBtn = document.getElementById('simStopBtn');
+  var sosFab = document.getElementById('sosFab');
+  var checkinOverlay = document.getElementById('checkinOverlay');
+  var ciReason = document.getElementById('ciReason');
+  var ciCount = document.getElementById('ciCount');
+  var ciOk = document.getElementById('ciOk');
+  var ciHelp = document.getElementById('ciHelp');
+  var sosOverlay = document.getElementById('sosOverlay');
+  var sosWhy = document.getElementById('sosWhy');
+  var sosSms = document.getElementById('sosSms');
+  var sosMsg = document.getElementById('sosMsg');
+  var sosCopy = document.getElementById('sosCopy');
+  var sosClose = document.getElementById('sosClose');
+  var sosContactsNote = document.getElementById('sosContactsNote');
+  var contactInputs = [document.getElementById('contact1'), document.getElementById('contact2'), document.getElementById('contact3')];
+
+  var tripIcon = L.divIcon({className:'', html:'<div style="background:#3A7BD5;width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 4px rgba(58,123,213,.3)"></div>', iconSize:[18,18]});
+
+  var currentRoute = null;   // { rt, startQ, endQ } for the route on screen
+  var lastKnownPos = null;   // last position seen, used by SOS even outside a trip
+  var trip = {
+    active: false, mode: null, rt: null, startQ: '', endQ: '', t0: 0, monitor: null,
+    watchId: null, simTimer: null, hbTimer: null, learn: null, lastPos: null, marker: null, wakeLock: null,
+    simClock: 0, simDist: 0, simDrift: 0, simDriftTarget: 0, simStopped: false,
+    alertOpen: false, ciTimer: null, ciLeft: 0
+  };
+
+  function show(el){ el.classList.remove('hidden'); }
+  function hide(el){ el.classList.add('hidden'); }
+  function setChip(text, cls){ tripChip.textContent = text; tripChip.className = 'chip' + (cls ? ' ' + cls : ''); }
+  function buzz(){ try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {} }
+  function tripClock(){ return trip.mode === 'sim' ? trip.simClock : (Date.now() - trip.t0) / 1000; }
+
+  // ----- trusted contacts (kept on this device only) -----
+  function cleanPhone(v){
+    v = String(v || '').trim();
+    var digits = v.replace(/\D/g, '');
+    return digits.length >= 6 ? (v.charAt(0) === '+' ? '+' : '') + digits : '';
+  }
+  function getContacts(){
+    return contactInputs.map(function(i){ return cleanPhone(i.value); }).filter(Boolean);
+  }
+  function saveContacts(){
+    try { localStorage.setItem('trackee_contacts', JSON.stringify(contactInputs.map(function(i){ return i.value; }))); } catch (e) {}
+  }
+  (function loadContacts(){
+    try {
+      var saved = JSON.parse(localStorage.getItem('trackee_contacts') || '[]');
+      contactInputs.forEach(function(inp, i){ if (saved[i]) inp.value = saved[i]; });
+    } catch (e) {}
+    contactInputs.forEach(function(inp){ inp.addEventListener('input', saveContacts); });
+  })();
+
+  // ----- route handed over from the planner -----
+  function setTripRoute(route, startQ, endQ){
+    if (!route.coords || route.coords.length < 2) return;
+    currentRoute = { rt: prepareRoute(route.coords), startQ: startQ, endQ: endQ };
+    show(tripCard);
+    setChip('Ready', '');
+    tripMsg.textContent = 'Start a trip with live GPS, or simulate one to see how the alerts behave.';
+    tripStats.textContent = '';
+  }
+  function tripReset(){
+    if (trip.active) endTrip('reset');
+    currentRoute = null;
+    hide(tripCard);
+  }
+
+  // ----- starting and ending a trip -----
+  function startTrip(mode){
+    if (!currentRoute || trip.active) return;
+    if (mode === 'live' && !navigator.geolocation) {
+      tripMsg.textContent = 'This browser cannot provide GPS location.';
+      return;
+    }
+    trip.active = true; trip.mode = mode;
+    trip.rt = currentRoute.rt; trip.startQ = currentRoute.startQ; trip.endQ = currentRoute.endQ;
+    trip.monitor = createMonitor(trip.rt, SAFETY);
+    trip.t0 = Date.now(); trip.lastPos = null;
+    trip.learn = { pred: (mode === 'live' && plannedRoute) ? plannedRoute.durationSec : null, startedAt: new Date(), firstFixT: null, ok: false };
+    trip.simClock = 0; trip.simDist = 0; trip.simDrift = 0; trip.simDriftTarget = 0; trip.simStopped = false;
+    trip.alertOpen = false;
+    simDriftBtn.textContent = 'Drift off route';
+    simStopBtn.textContent = 'Stop the car';
+    hide(tripStartBtn); hide(tripSimBtn); show(tripEndBtn);
+    if (mode === 'sim') show(simTools); else hide(simTools);
+    setChip('Monitoring', 'ok');
+    tripStats.textContent = '';
+
+    if (mode === 'live') {
+      tripMsg.textContent = 'Waiting for a GPS fix. Keep this page open during the trip.';
+      acquireWakeLock();
+      trip.watchId = navigator.geolocation.watchPosition(onGeo, onGeoError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+      // A parked phone may stop sending position updates. Re-check the last known
+      // position every 5 s so an unexplained stop or a long stay off route still counts.
+      trip.hbTimer = setInterval(function(){
+        if (trip.active && trip.mode === 'live' && trip.lastPos) onFix(trip.lastPos, (Date.now() - trip.t0) / 1000);
+      }, 5000);
+    } else {
+      tripMsg.textContent = 'Simulated trip running at ' + SAFETY.SIM_SPEEDUP + 'x speed. Use the buttons below to trigger the alerts.';
+      trip.simTimer = setInterval(simTick, 250);
+      simTick();
+    }
+  }
+
+  function endTrip(reason){
+    if (trip.watchId !== null) { try { navigator.geolocation.clearWatch(trip.watchId); } catch (e) {} trip.watchId = null; }
+    if (trip.simTimer) { clearInterval(trip.simTimer); trip.simTimer = null; }
+    if (trip.hbTimer) { clearInterval(trip.hbTimer); trip.hbTimer = null; }
+    closeCheckin();
+    if (trip.wakeLock) { try { trip.wakeLock.release(); } catch (e) {} trip.wakeLock = null; }
+    if (trip.marker) { map.removeLayer(trip.marker); trip.marker = null; }
+    if (routeLine) { try { routeLine.setStyle({ color: '#F2A93B' }); } catch (e) {} }
+    trip.active = false; trip.alertOpen = false;
+    show(tripStartBtn); show(tripSimBtn); hide(tripEndBtn); hide(simTools);
+    if (reason === 'arrived') setChip('Arrived', 'ok');
+    else if (reason === 'error') setChip('Not monitoring', 'warn');
+    else if (reason === 'ended') setChip('Trip ended', '');
+    else setChip('Ready', '');
+  }
+
+  // ----- position sources -----
+  function onGeo(p){
+    if (!trip.active || trip.mode !== 'live') return;
+    if (p.coords.accuracy > SAFETY.MAX_ACCURACY_M) {
+      tripMsg.textContent = 'GPS signal is weak (accurate to about ' + Math.round(p.coords.accuracy) + ' m). Waiting for a better fix.';
+      return;
+    }
+    onFix([p.coords.latitude, p.coords.longitude], (Date.now() - trip.t0) / 1000);
+  }
+  function onGeoError(err){
+    if (err.code === 1) {
+      endTrip('error');
+      tripMsg.textContent = 'Location permission was denied, so this trip cannot be monitored. Allow location access for this page and try again.';
+    } else {
+      tripMsg.textContent = 'Having trouble getting a GPS fix. Still trying.';
+    }
+  }
+  function simTick(){
+    if (!trip.active || trip.mode !== 'sim') return;
+    var dtSim = 0.25 * SAFETY.SIM_SPEEDUP;
+    trip.simClock += dtSim;
+    if (!trip.simStopped) trip.simDist += SAFETY.SIM_SPEED_MPS * dtSim;
+    var step = 60 * dtSim; // sideways drift moves at 60 m per simulated second
+    if (trip.simDrift < trip.simDriftTarget) trip.simDrift = Math.min(trip.simDriftTarget, trip.simDrift + step);
+    else if (trip.simDrift > trip.simDriftTarget) trip.simDrift = Math.max(trip.simDriftTarget, trip.simDrift - step);
+    var pa = pointAlong(trip.rt, trip.simDist);
+    var kLat = 111320, kLon = 111320 * Math.cos(toRad(pa.pos[0]));
+    onFix([pa.pos[0] + pa.ny * trip.simDrift / kLat, pa.pos[1] + pa.nx * trip.simDrift / kLon], trip.simClock);
+  }
+
+  // ----- one position update -----
+  function onFix(pos, t){
+    trip.lastPos = pos; lastKnownPos = pos;
+    if (trip.learn && trip.mode === 'live' && trip.learn.firstFixT === null) {
+      trip.learn.firstFixT = t;
+      trip.learn.ok = haversineM(pos, trip.rt.coords[0]) <= 500; // only learn from trips that began at the start
+    }
+    if (!trip.marker) trip.marker = L.marker(pos, { icon: tripIcon, zIndexOffset: 1000 }).addTo(map);
+    else trip.marker.setLatLng(pos);
+    if (!map.getBounds().contains(pos)) map.panTo(pos);
+
+    var r = trip.monitor.update(pos, t);
+    if (r.type === 'arrived') {
+      var learned = trip.mode === 'live' ? learnFromTrip(t) : '';
+      endTrip('arrived');
+      tripMsg.textContent = 'You have arrived. Trip ended.' + learned;
+      setStatus('You have arrived.');
+      return;
+    }
+    if (routeLine) routeLine.setStyle({ color: r.off ? '#C0392B' : '#F2A93B' });
+    if (!trip.alertOpen) setChip(r.off ? 'Off route' : 'Monitoring', r.off ? 'warn' : 'ok');
+    tripStats.textContent = Math.round(r.dist) + ' m from the planned route';
+    if (trip.mode === 'live') tripMsg.textContent = 'Monitoring your trip with live GPS.';
+
+    if ((r.type === 'off-route' || r.type === 'stopped') && !trip.alertOpen) openCheckin(r.type, r.dist);
+  }
+
+  // ----- "Are you OK?" check-in -----
+  function openCheckin(reason, dist){
+    trip.alertOpen = true;
+    trip.ciLeft = SAFETY.CHECKIN_SECS;
+    ciReason.textContent = reason === 'off-route'
+      ? 'Your car is about ' + Math.round(dist) + ' m away from the planned route.'
+      : 'The car has not moved for several minutes.';
+    ciCount.textContent = trip.ciLeft;
+    setChip('Check-in', 'warn');
+    show(checkinOverlay);
+    ciOk.focus();
+    buzz();
+    clearInterval(trip.ciTimer);
+    trip.ciTimer = setInterval(function(){
+      trip.ciLeft--;
+      ciCount.textContent = Math.max(0, trip.ciLeft);
+      if (trip.ciLeft <= 0) openSosPanel('No response to the safety check. Choose how you want to get help.');
+    }, 1000);
+  }
+  function closeCheckin(){
+    if (trip.ciTimer) { clearInterval(trip.ciTimer); trip.ciTimer = null; }
+    hide(checkinOverlay);
+  }
+  ciOk.addEventListener('click', function(){
+    closeCheckin();
+    trip.alertOpen = false;
+    if (trip.active) trip.monitor.snooze(tripClock());
+  });
+  ciHelp.addEventListener('click', function(){ openSosPanel('You asked for help. Choose how you want to get it.'); });
+
+  // ----- SOS panel -----
+  function buildSosMessage(){
+    var p = trip.lastPos || lastKnownPos;
+    var where = p ? 'https://maps.google.com/?q=' + p[0].toFixed(5) + ',' + p[1].toFixed(5) : '(location unavailable)';
+    var journey = trip.active ? ' Trip: ' + trip.startQ + ' to ' + trip.endQ + '.' : '';
+    var when = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return 'Trackee SOS: I may be in trouble and need help. My location: ' + where + '.' + journey + ' Sent at ' + when + '.';
+  }
+  function refreshSos(){
+    var msg = buildSosMessage();
+    var nums = getContacts();
+    var sep = /iP(hone|ad|od)/.test(navigator.userAgent) ? '&' : '?';
+    sosMsg.value = msg;
+    sosSms.href = 'sms:' + nums.join(',') + sep + 'body=' + encodeURIComponent(msg);
+    sosContactsNote.textContent = nums.length
+      ? 'Opens your messaging app addressed to ' + nums.length + ' trusted contact' + (nums.length > 1 ? 's' : '') + '.'
+      : 'No trusted contacts saved yet, so you will pick the recipients yourself. You can add contacts under "Trusted contacts".';
+  }
+  function openSosPanel(why){
+    if (trip.active) { closeCheckin(); trip.alertOpen = true; }
+    sosWhy.textContent = why || 'Choose how you want to get help.';
+    refreshSos();
+    show(sosOverlay);
+    buzz();
+    if (!(trip.lastPos || lastKnownPos) && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(function(p){
+        lastKnownPos = [p.coords.latitude, p.coords.longitude];
+        refreshSos();
+      }, function(){}, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+    }
+  }
+  function closeSos(){
+    hide(sosOverlay);
+    if (trip.active && trip.alertOpen) { trip.alertOpen = false; trip.monitor.snooze(tripClock()); }
+  }
+  sosFab.addEventListener('click', function(){ openSosPanel('Choose how you want to get help.'); });
+  sosClose.addEventListener('click', closeSos);
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && !sosOverlay.classList.contains('hidden')) closeSos();
+  });
+  sosCopy.addEventListener('click', function(){
+    var done = function(){ sosCopy.textContent = 'Copied'; setTimeout(function(){ sosCopy.textContent = 'Copy location message'; }, 1500); };
+    var fallback = function(){ sosMsg.select(); try { document.execCommand('copy'); done(); } catch (e) {} };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(sosMsg.value).then(done, fallback);
+    else fallback();
+  });
+
+  // ----- screen wake lock keeps live tracking running while the phone is in a holder -----
+  function acquireWakeLock(){
+    try {
+      if ('wakeLock' in navigator) {
+        navigator.wakeLock.request('screen').then(function(lock){
+          trip.wakeLock = lock;
+          lock.addEventListener('release', function(){ if (trip.wakeLock === lock) trip.wakeLock = null; });
+        }).catch(function(){});
+      }
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState === 'visible' && trip.active && trip.mode === 'live' && !trip.wakeLock) acquireWakeLock();
+  });
+
+  // ----- buttons -----
+  tripStartBtn.addEventListener('click', function(){ startTrip('live'); });
+  tripSimBtn.addEventListener('click', function(){ startTrip('sim'); });
+  tripEndBtn.addEventListener('click', function(){ endTrip('ended'); tripMsg.textContent = 'Trip ended.'; tripStats.textContent = ''; });
+  simDriftBtn.addEventListener('click', function(){
+    trip.simDriftTarget = trip.simDriftTarget ? 0 : 700;
+    simDriftBtn.textContent = trip.simDriftTarget ? 'Return to route' : 'Drift off route';
+  });
+  simStopBtn.addEventListener('click', function(){
+    trip.simStopped = !trip.simStopped;
+    simStopBtn.textContent = trip.simStopped ? 'Resume driving' : 'Stop the car';
+  });
+
+  // ===============================================================
+  // TRAFFIC-AWARE ETA
+  //   1. live traffic from TomTom when a key is set
+  //   2. otherwise a typical-pattern estimate for the time of day
+  //   3. a correction learned from your own completed GPS trips
+  // ===============================================================
+
+  // <traffic-core>
+  // Rough, hand-tuned profile of how much longer a trip takes than free-flow,
+  // by time of day, for a busy Indian metro. It is an estimate, not data: tune
+  // the numbers for your city. Returns 1.0 at night, about 2.1 in the weekday
+  // evening peak.
+  function typicalTrafficFactor(d){
+    var h = d.getHours() + d.getMinutes() / 60;
+    var weekend = d.getDay() === 0 || d.getDay() === 6;
+    function bump(centre, width, amp){ var x = (h - centre) / width; return amp * Math.exp(-x * x / 2); }
+    var edge = Math.max(0, Math.min(1, (h - 4.5) / 2)) * Math.max(0, Math.min(1, (24 - h) / 2));
+    var extra = weekend
+      ? 0.3 + bump(12.5, 3, 0.25) + bump(18.5, 2, 0.3)
+      : 0.4 + bump(9.3, 1.4, 0.55) + bump(18.8, 1.8, 0.7) + bump(13, 2.5, 0.1);
+    return 1 + extra * edge;
+  }
+
+  // ratio = trip time with traffic / free-flow trip time
+  function trafficLevel(ratio){
+    if (ratio < 1.15) return { label: 'Light', cls: 'ok' };
+    if (ratio < 1.4)  return { label: 'Moderate', cls: 'mid' };
+    if (ratio < 1.8)  return { label: 'Heavy', cls: 'warn' };
+    return { label: 'Severe', cls: 'warn' };
+  }
+
+  // Turns a TomTom calculateRoute response into the shape the app uses.
+  function parseTomTomRoute(body){
+    var r = body && body.routes && body.routes[0];
+    if (!r || !r.summary) throw new Error('no route in the traffic response');
+    var coords = [];
+    (r.legs || []).forEach(function(leg){
+      (leg.points || []).forEach(function(p){ coords.push([p.latitude, p.longitude]); });
+    });
+    if (coords.length < 2) throw new Error('traffic response has no route geometry');
+    var s = r.summary, dur = s.travelTimeInSeconds;
+    if (!(dur > 0)) throw new Error('traffic response has no travel time');
+    var delay = Math.min(dur - 1, Math.max(0, s.trafficDelayInSeconds || 0));
+    return {
+      coords: coords, durationSec: dur, freeFlowSec: dur - delay,
+      distanceM: s.lengthInMeters || 0, trafficLengthM: s.trafficLengthInMeters || 0
+    };
+  }
+
+  // Two URL styles for the same service: TomTom's newer Orbis API (documented, public
+  // preview) and the older v1 API. The app tries the one that worked last time first.
+  function tomtomUrls(a, b, key){
+    var loc = a.lat + ',' + a.lon + ':' + b.lat + ',' + b.lon;
+    var k = encodeURIComponent(key);
+    return [
+      'https://api.tomtom.com/maps/orbis/routing/calculateRoute/' + loc + '/json?key=' + k +
+        '&apiVersion=2&traffic=live&routeType=fast&travelMode=car&routeRepresentation=polyline',
+      'https://api.tomtom.com/routing/1/calculateRoute/' + loc + '/json?key=' + k +
+        '&traffic=true&routeType=fastest&travelMode=car&routeRepresentation=polyline'
+    ];
+  }
+
+  // No live data: scale the free-flow time from OSRM by the typical pattern.
+  function estimateRoute(osrm, now){
+    return {
+      coords: osrm.coords, durationSec: osrm.durationSec * typicalTrafficFactor(now),
+      freeFlowSec: osrm.durationSec, distanceM: osrm.distanceM, trafficLengthM: 0, source: 'estimate'
+    };
+  }
+
+  // ----- learned correction: how much longer or shorter this user's trips really take -----
+  // One entry per day-type and part of day. Each holds a smoothed actual/predicted ratio.
+  function etaBucket(d){
+    var h = d.getHours();
+    var part = h < 6 ? 'night' : h < 11 ? 'am' : h < 16 ? 'mid' : h < 21 ? 'pm' : 'late';
+    return (d.getDay() === 0 || d.getDay() === 6 ? 'we-' : 'wd-') + part;
+  }
+  function etaCorrection(model, d){
+    var b = model && model.buckets && model.buckets[etaBucket(d)];
+    if (!b || !(b.n > 0) || !isFinite(b.ratio)) return { factor: 1, n: 0 };
+    var shrink = b.n / (b.n + 3); // trust the data more as trips accumulate
+    return { factor: Math.max(0.6, Math.min(1.8, 1 + (b.ratio - 1) * shrink)), n: b.n };
+  }
+  function etaLearn(model, d, predictedSec, actualSec){
+    if (!(predictedSec > 60) || !(actualSec > 60)) return model;
+    var ratio = Math.max(0.5, Math.min(2.5, actualSec / predictedSec));
+    var key = etaBucket(d);
+    var b = model.buckets[key] || { ratio: 1, n: 0 };
+    var alpha = Math.max(0.15, 1 / (b.n + 1)); // plain average at first, then recent trips weigh a bit more
+    b.ratio = b.ratio + alpha * (ratio - b.ratio);
+    b.n += 1;
+    model.buckets[key] = b;
+    return model;
+  }
+  // </traffic-core>
+
+  // ---------- page wiring ----------
+  var trafficCard = document.getElementById('trafficCard');
+  var trafficChip = document.getElementById('trafficChip');
+  var trafficDelay = document.getElementById('trafficDelay');
+  var trafficSub = document.getElementById('trafficSub');
+  var trafficBarFree = document.getElementById('trafficBarFree');
+  var trafficBarDelay = document.getElementById('trafficBarDelay');
+  var trafficSource = document.getElementById('trafficSource');
+  var trafficModel = document.getElementById('trafficModel');
+  var trafficRefresh = document.getElementById('trafficRefresh');
+
+  var etaModel = (function(){
+    try {
+      var m = JSON.parse(localStorage.getItem('trackee_eta_model') || 'null');
+      if (m && m.buckets && typeof m.buckets === 'object') return m;
+    } catch (e) {}
+    return { buckets: {} };
+  })();
+  function saveEtaModel(){ try { localStorage.setItem('trackee_eta_model', JSON.stringify(etaModel)); } catch (e) {} }
+
+  var plannedRoute = null;   // traffic picture for the whole route, taken before the trip starts
+  var lastInfo = null;       // what the card is showing now
+  var trafficError = '';     // why live traffic is unavailable, if it is
+  var tomtomStyle = 0;       // which URL style worked last
+  var tomtomCache = {};
+  var lastTrafficFetch = 0;
+  var trafficRefreshing = false;
+
+  function describeTrafficError(err){
+    if (err && err.status === 429) return 'TomTom says the request limit for this key has been reached.';
+    if (err && (err.status === 401 || err.status === 403)) return 'TomTom rejected the key. Check that it is enabled for the Routing API.';
+    return 'Could not reach TomTom for live traffic.';
+  }
+  function pickTrafficError(errs){
+    return errs.filter(function(e){ return e.status === 429; })[0] ||
+           errs.filter(function(e){ return e.status === 401 || e.status === 403; })[0] ||
+           errs[errs.length - 1];
+  }
+
+  function fetchTomTom(a, b, fresh){
+    var cacheKey = a.lat.toFixed(5) + ',' + a.lon.toFixed(5) + '-' + b.lat.toFixed(5) + ',' + b.lon.toFixed(5);
+    var cached = tomtomCache[cacheKey];
+    if (!fresh && cached && Date.now() - cached.t < 120000) return Promise.resolve(cached.data); // saves quota on repeat searches
+
+    var urls = tomtomUrls(a, b, TOMTOM_API_KEY);
+    var order = tomtomStyle === 0 ? [0, 1] : [1, 0];
+    var errs = [];
+    function attempt(i){
+      return fetch(urls[order[i]]).then(function(r){
+        if (!r.ok) { var e = new Error('TomTom error ' + r.status); e.status = r.status; throw e; }
+        return r.json();
+      }).then(function(body){
+        var route = parseTomTomRoute(body);
+        tomtomStyle = order[i];
+        tomtomCache[cacheKey] = { t: Date.now(), data: route };
+        return route;
+      }).catch(function(err){
+        errs.push(err);
+        if (err.status === 429 || i + 1 >= order.length) throw pickTrafficError(errs);
+        return attempt(i + 1);
+      });
+    }
+    return attempt(0);
+  }
+
+  // Live traffic if possible, otherwise the typical-pattern estimate. Never rejects
+  // for a traffic problem, only if routing itself fails.
+  function getTrafficRoute(a, b, fresh){
+    var now = new Date();
+    lastTrafficFetch = Date.now();
+    var live = TOMTOM_API_KEY
+      ? fetchTomTom(a, b, fresh).then(function(r){ r.source = 'live'; return r; }).catch(function(err){
+          trafficError = describeTrafficError(err);
+          console.warn('Live traffic unavailable:', err);
+          return null;
+        })
+      : Promise.resolve(null);
+    return live.then(function(route){
+      if (route) { trafficError = ''; return route; }
+      return fetchRoute(a, b).then(function(o){ return estimateRoute(o, now); });
+    });
+  }
+
+  function makeTrafficInfo(route, now){
+    var cor = etaCorrection(etaModel, now);
+    return {
+      source: route.source, freeSec: route.freeFlowSec, baseSec: route.durationSec,
+      finalSec: route.durationSec * cor.factor, factor: cor.factor, n: cor.n,
+      trafficLengthM: route.trafficLengthM || 0, at: now
+    };
+  }
+
+  function renderTraffic(info){
+    var level = trafficLevel(info.finalSec / info.freeSec);
+    trafficChip.textContent = level.label;
+    trafficChip.className = 'chip ' + level.cls;
+    var delaySec = info.finalSec - info.freeSec;
+    trafficDelay.textContent = delaySec < 60 ? 'No significant delay' : '+' + fmtDuration(delaySec) + ' delay';
+    trafficSub.textContent = fmtDuration(info.freeSec) + ' without traffic, ' + fmtDuration(info.finalSec) + ' with traffic';
+    var freePct = Math.max(5, Math.min(100, info.freeSec / info.finalSec * 100));
+    trafficBarFree.style.width = freePct + '%';
+    trafficBarDelay.style.width = (100 - freePct) + '%';
+    trafficBarDelay.className = 'delay' + (level.label === 'Heavy' || level.label === 'Severe' ? ' heavy' : '');
+
+    if (info.source === 'live') {
+      var slowed = info.trafficLengthM > 0 ? ' About ' + (info.trafficLengthM / 1000).toFixed(1) + ' km of the route is slowed.' : '';
+      trafficSource.textContent = 'Live traffic from TomTom, checked at ' + fmtClock(info.at) + '.' + slowed;
+    } else {
+      trafficSource.textContent = 'Typical-pattern estimate for this time of day, not live data. ' +
+        (TOMTOM_API_KEY ? (trafficError || '') : 'Add a free TomTom key to use live traffic.');
+    }
+    trafficModel.textContent = info.n > 0
+      ? 'Adjusted by x' + info.factor.toFixed(2) + ' using ' + info.n + ' of your past trips at this time of day.'
+      : 'Trackee learns from your completed GPS trips and uses them to correct future estimates.';
+    trafficCard.classList.remove('hidden');
+  }
+
+  function resetTraffic(){
+    plannedRoute = null; lastInfo = null;
+    trafficCard.classList.add('hidden');
+  }
+
+  // Re-check traffic. During a live GPS trip this asks for the time from where the car
+  // is now, so the ETA is the time remaining rather than the whole route again.
+  function refreshTraffic(manual){
+    if (!currentPair || trafficRefreshing) return Promise.resolve();
+    if (manual && Date.now() - lastTrafficFetch < 15000) return Promise.resolve();
+    trafficRefreshing = true;
+    trafficRefresh.disabled = true; trafficRefresh.textContent = 'Refreshing…';
+    var fromHere = trip.active && trip.mode === 'live' && trip.lastPos;
+    var from = fromHere ? { lat: trip.lastPos[0], lon: trip.lastPos[1] } : currentPair.a;
+    return getTrafficRoute(from, currentPair.b, true).then(function(route){
+      var prev = lastInfo, info = makeTrafficInfo(route, new Date());
+      if (!fromHere) plannedRoute = route;
+      lastInfo = info;
+      renderTraffic(info);
+      startLiveTracking(info.finalSec, route.distanceM);
+      if (prev) {
+        var diffMin = Math.round((info.finalSec - prev.finalSec) / 60);
+        if (Math.abs(diffMin) >= 5) setStatus('Traffic update: your ETA moved by ' + (diffMin > 0 ? '+' : '') + diffMin + ' min.');
+      }
+    }).catch(function(e){ console.warn('Traffic refresh failed:', e); }).finally(function(){
+      trafficRefreshing = false;
+      trafficRefresh.disabled = false; trafficRefresh.textContent = 'Refresh traffic';
+    });
+  }
+  trafficRefresh.addEventListener('click', function(){ refreshTraffic(true); });
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState === 'visible' && currentPair && Date.now() - lastTrafficFetch > TRAFFIC_REFRESH_MS) refreshTraffic(false);
+  });
+
+  // Called when a live GPS trip reaches the destination: compare the real time with the
+  // prediction made before the trip, and keep the ratio for next time.
+  function learnFromTrip(t){
+    var L = trip.learn;
+    if (!L || !L.ok || !L.pred || L.firstFixT === null) return '';
+    var actual = t - L.firstFixT;
+    if (!(actual > 60)) return '';
+    etaLearn(etaModel, L.startedAt, L.pred, actual);
+    saveEtaModel();
+    if (plannedRoute) { lastInfo = makeTrafficInfo(plannedRoute, new Date()); renderTraffic(lastInfo); }
+    return ' It took ' + fmtDuration(actual) + ' against a predicted ' + fmtDuration(L.pred) + '. Trackee will use this to refine future estimates.';
+  }
+
+  // =====================================================================
+  // WOMEN-ONLY RIDES: face scan + document fallback
+  // =====================================================================
+  // <women-core>
+  var SCAN = { SAMPLES: 6, INTERVAL_MS: 350, MIN_VALID: 4, MIN_FEMALE_PROB: 0.8, MIN_FEMALE_SHARE: 0.8 };
+  var DOC = { MAX_BYTES: 8 * 1024 * 1024, TYPES: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+              KINDS: ['aadhaar-masked', 'passport', 'voter-id', 'other-gov-id'] };
+
+  // samples: one entry per camera frame. null = no face or more than one face.
+  // otherwise { gender: 'female'|'male', p: 0..1 (confidence in that label) }.
+  function decideScan(samples, cfg){
+    cfg = cfg || SCAN;
+    var valid = [], i;
+    for (i = 0; i < samples.length; i++) if (samples[i]) valid.push(samples[i]);
+    if (valid.length < cfg.MIN_VALID) return { result: 'noface', valid: valid.length, total: samples.length, score: 0, share: 0 };
+    var sum = 0, hits = 0;
+    for (i = 0; i < valid.length; i++) {
+      var f = valid[i].gender === 'female' ? valid[i].p : 1 - valid[i].p;   // probability of "female"
+      sum += f;
+      if (f >= cfg.MIN_FEMALE_PROB) hits++;
+    }
+    var score = sum / valid.length, share = hits / valid.length;
+    var pass = score >= cfg.MIN_FEMALE_PROB && share >= cfg.MIN_FEMALE_SHARE;
+    return { result: pass ? 'pass' : 'unsure', valid: valid.length, total: samples.length, score: score, share: share };
+  }
+
+  // Returns '' when the file is acceptable, otherwise a message for the user.
+  function validateDocument(file, kind){
+    if (!file) return 'Choose a photo or PDF of your document.';
+    if (DOC.KINDS.indexOf(kind) < 0) return 'Choose a document type.';
+    if (DOC.TYPES.indexOf(file.type) < 0) return 'Use a JPG, PNG, WebP or PDF file.';
+    if (!file.size) return 'That file is empty.';
+    if (file.size > DOC.MAX_BYTES) return 'That file is larger than 8 MB. Use a smaller photo.';
+    return '';
+  }
+
+  // Which people are shown. womenOnly: only verified women. Items carry w:true when so.
+  function visibleFor(items, womenOnly){
+    if (!womenOnly) return items.slice();
+    var out = [];
+    for (var i = 0; i < items.length; i++) if (items[i].w) out.push(items[i]);
+    return out;
+  }
+
+  // Interprets the server's answer. Anything unexpected is treated as "not verified".
+  function parseVerifyReply(j){
+    var s = j && typeof j.status === 'string' ? j.status.toLowerCase() : '';
+    return (s === 'approved' || s === 'pending' || s === 'rejected') ? s : 'rejected';
+  }
+  // </women-core>
+
+  var WO_KEY = 'trackee_wo', WO_ON_KEY = 'trackee_wo_on';
+  var verif = null;         // { method:'face'|'document', status:'verified'|'pending', demo:bool, at:ms }
+  var womenOnly = false;
+  try { verif = JSON.parse(localStorage.getItem(WO_KEY) || 'null'); } catch(e){ verif = null; }
+  if (verif && (verif.status !== 'verified' && verif.status !== 'pending')) verif = null;
+  try { womenOnly = localStorage.getItem(WO_ON_KEY) === '1'; } catch(e){}
+  if (!verif || verif.status !== 'verified') womenOnly = false;
+
+  var $ = function(id){ return document.getElementById(id); };
+  var woToggle = $('woToggle'), woHint = $('woHint'), verifyChip = $('verifyChip'), woNote = $('woNote');
+  var vOverlay = $('verifyOverlay');
+  var vSteps = ['vConsent', 'vScan', 'vResult', 'vDoc'];
+
+  function saveVerif(){
+    try {
+      if (verif) localStorage.setItem(WO_KEY, JSON.stringify(verif)); else localStorage.removeItem(WO_KEY);
+      localStorage.setItem(WO_ON_KEY, womenOnly ? '1' : '0');
+    } catch(e){}
+  }
+
+  function renderWomenCard(){
+    var ok = !!(verif && verif.status === 'verified');
+    var pending = !!(verif && verif.status === 'pending');
+    woToggle.classList.toggle('on', womenOnly);
+    woToggle.classList.toggle('locked', !ok);
+    woToggle.setAttribute('aria-checked', womenOnly ? 'true' : 'false');
+    verifyChip.className = 'chip' + (ok ? ' ok' : pending ? ' mid' : '');
+    verifyChip.textContent = ok ? 'Verified' : pending ? 'Pending review' : 'Not verified';
+    woHint.textContent = ok ? (womenOnly ? 'Only verified women are shown.' : 'Off. Everyone is shown.')
+                            : pending ? 'Your document is being reviewed.' : 'Verify first to turn this on.';
+    $('verifyBtn').textContent = ok ? 'Verify again' : 'Verify with face scan or document';
+    $('verifyClear').classList.toggle('hidden', !verif);
+    woNote.textContent = (!VERIFICATION_ENDPOINT)
+      ? 'Demo mode: your verification is saved on this device only, and there is no server to check it. Other people shown here are sample data.'
+      : '';
+  }
+
+  // ---- filtering the lists and map markers ----
+  function refreshWomenView(){
+    renderList($('pilotList'), mockPilots, {request:true});
+    renderList($('requestList'), mockRequests, {accept:true});
+    if (routeLine && plannedRoute) {
+      riderMarkers.forEach(function(m){ map.removeLayer(m); });
+      riderMarkers = [];
+      plotRiders(plannedRoute.coords, isPilot ? mockRequests : mockPilots);
+    }
+  }
+  function setWomenOnly(on){
+    womenOnly = !!on && !!(verif && verif.status === 'verified');
+    saveVerif(); renderWomenCard(); refreshWomenView();
+  }
+
+  woToggle.addEventListener('click', function(){
+    if (!(verif && verif.status === 'verified')) { openVerify(); return; }
+    setWomenOnly(!womenOnly);
+  });
+  $('verifyBtn').addEventListener('click', openVerify);
+  $('verifyClear').addEventListener('click', function(){
+    verif = null; womenOnly = false; saveVerif(); renderWomenCard(); refreshWomenView();
+  });
+
+  // ---- modal plumbing ----
+  var stream = null, scanning = false, scanRun = 0, docFile = null, docUrl = null;
+
+  function step(name){
+    vSteps.forEach(function(id){ $(id).classList.toggle('hidden', id !== name); });
+    if (name !== 'vScan') stopCamera();
+  }
+  function openVerify(){
+    $('vPrivacy').textContent = 'The scan runs on your phone. The camera picture is not saved and not sent anywhere. Only the result is kept on this device.';
+    $('vDocPrivacy').textContent = VERIFICATION_ENDPOINT
+      ? 'The document is sent to our verification team over a secure connection and used only to check this once.'
+      : 'Demo mode: the document stays on this device and is not checked by anyone.';
+    $('vAgree').checked = false; $('vStartScan').disabled = true;
+    step('vConsent'); show(vOverlay);
+  }
+  function closeVerify(){
+    scanRun++; scanning = false; stopCamera(); clearDoc(); hide(vOverlay);
+  }
+  function stopCamera(){
+    if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+    var v = $('vVideo'); if (v) { try { v.pause(); } catch(e){} v.srcObject = null; }
+  }
+  $('vAgree').addEventListener('change', function(){ $('vStartScan').disabled = !this.checked; });
+  $('vCancel1').addEventListener('click', closeVerify);
+  $('vCancel2').addEventListener('click', closeVerify);
+  $('vDone').addEventListener('click', closeVerify);
+  $('vToDoc').addEventListener('click', openDoc);
+  $('vResultDoc').addEventListener('click', openDoc);
+  $('vBackConsent').addEventListener('click', function(){ clearDoc(); step('vConsent'); });
+  $('vRetry').addEventListener('click', function(){ $('vAgree').checked = true; startScan(); });
+  $('vStartScan').addEventListener('click', startScan);
+  $('vCapture').addEventListener('click', runScan);
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && !vOverlay.classList.contains('hidden')) closeVerify();
+  });
+
+  // ---- loading the scanner (only when someone actually verifies) ----
+  var faceReady = null;
+  function loadScript(src){
+    return new Promise(function(res, rej){
+      var s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = function(){ rej(new Error('script')); };
+      document.head.appendChild(s);
+    });
+  }
+  function loadFace(){
+    if (faceReady) return faceReady;
+    faceReady = (window.faceapi ? Promise.resolve() : loadScript(FACE_LIB_PATH)).then(function(){
+      var tf = window.faceapi.tf;
+      return tf.setBackend('webgl').catch(function(){ return false; }).then(function(ok){
+        if (ok === false) return tf.setBackend('cpu');
+      }).then(function(){ return tf.ready(); });
+    }).then(function(){
+      return Promise.all([
+        window.faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODEL_PATH),
+        window.faceapi.nets.ageGenderNet.loadFromUri(FACE_MODEL_PATH)
+      ]);
+    }).catch(function(e){ faceReady = null; throw e; });
+    return faceReady;
+  }
+
+  // ---- the scan ----
+  function startScan(){
+    var msg = $('vScanMsg'), cap = $('vCapture');
+    step('vScan'); cap.disabled = true; $('vBar').style.width = '0%';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      msg.textContent = 'This browser cannot open the camera here. Use a document instead.'; return;
+    }
+    var run = ++scanRun;
+    msg.textContent = 'Opening the camera…';
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      .then(function(s){
+        if (run !== scanRun) { s.getTracks().forEach(function(t){ t.stop(); }); return; }
+        stream = s;
+        var v = $('vVideo'); v.srcObject = s;
+        var p = v.play(); if (p && p.catch) p.catch(function(){});
+        msg.textContent = 'Loading the scanner. The first time can take a little while…';
+        return loadFace().then(function(){
+          if (run !== scanRun) return;
+          msg.textContent = 'Face the camera in good light, with nothing covering your face. Then tap Check now.';
+          cap.disabled = false;
+        });
+      })
+      .catch(function(err){
+        if (run !== scanRun) return;
+        var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        msg.textContent = denied
+          ? 'Camera access was not allowed. You can allow it in your browser settings, or use a document instead.'
+          : 'The camera or scanner could not start. Use a document instead.';
+      });
+  }
+
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+  function sampleOnce(video){
+    var opts = new window.faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+    return window.faceapi.detectAllFaces(video, opts).withAgeAndGender().then(function(list){
+      if (!list || list.length !== 1) return null;
+      var d = list[0];
+      return { gender: d.gender, p: d.genderProbability, age: d.age };
+    });
+  }
+
+  function runScan(){
+    if (scanning) return;
+    var video = $('vVideo'), msg = $('vScanMsg'), cap = $('vCapture'), bar = $('vBar');
+    var run = ++scanRun, samples = [], n = 0;
+    scanning = true; cap.disabled = true;
+    msg.textContent = 'Hold still…';
+    (function next(){
+      if (run !== scanRun) { scanning = false; return; }
+      sampleOnce(video).then(function(s){ return s; }, function(){ return null; }).then(function(s){
+        if (run !== scanRun) { scanning = false; return; }
+        samples.push(s); n++;
+        bar.style.width = Math.round(100 * n / SCAN.SAMPLES) + '%';
+        if (n < SCAN.SAMPLES) return sleep(SCAN.INTERVAL_MS).then(next);
+        scanning = false;
+        showScanResult(decideScan(samples, SCAN));
+      });
+    })();
+  }
+
+  function showScanResult(r){
+    step('vResult');
+    var m = $('vResultMsg'), sc = $('vScore');
+    $('vDone').classList.toggle('hidden', r.result !== 'pass');
+    $('vRetry').classList.toggle('hidden', r.result === 'pass');
+    $('vResultDoc').classList.toggle('hidden', r.result === 'pass');
+    if (r.result === 'pass') {
+      m.className = 'v-msg ok';
+      m.textContent = 'Verified. You can now turn on women-only rides.';
+      verif = { method: 'face', status: 'verified', demo: !VERIFICATION_ENDPOINT, at: Date.now() };
+      saveVerif(); setWomenOnly(true);
+    } else if (r.result === 'noface') {
+      m.className = 'v-msg info';
+      m.textContent = 'We could not see one face clearly. Make sure you are alone in the picture, the light is good and your face is inside the oval. You can try again, or use a document.';
+    } else {
+      m.className = 'v-msg info';
+      m.textContent = 'The scan could not confirm this. Face scans can get this wrong, and it does not mean anything about you. Please try again, or verify with an official document instead.';
+    }
+    sc.textContent = r.result === 'noface'
+      ? 'Clear frames: ' + r.valid + ' of ' + r.total + ' (needs ' + SCAN.MIN_VALID + ').'
+      : 'Scan match: ' + Math.round(r.score * 100) + '% (needs ' + Math.round(SCAN.MIN_FEMALE_PROB * 100) + '%).';
+  }
+
+  // ---- document fallback ----
+  function clearDoc(){
+    docFile = null;
+    if (docUrl) { try { URL.revokeObjectURL(docUrl); } catch(e){} docUrl = null; }
+    $('vDocFile').value = ''; $('vDocThumb').classList.add('hidden'); $('vDocThumb').removeAttribute('src');
+    $('vDocErr').textContent = ''; $('vDocAgree').checked = false; $('vDocSubmit').disabled = true;
+  }
+  function openDoc(){ clearDoc(); step('vDoc'); }
+  function docReady(){ $('vDocSubmit').disabled = !(docFile && $('vDocAgree').checked); }
+  $('vDocAgree').addEventListener('change', docReady);
+  $('vDocType').addEventListener('change', function(){ $('vDocErr').textContent = docFile ? validateDocument(docFile, this.value) : ''; docReady(); });
+  $('vDocFile').addEventListener('change', function(){
+    var f = this.files && this.files[0];
+    if (docUrl) { try { URL.revokeObjectURL(docUrl); } catch(e){} docUrl = null; }
+    var th = $('vDocThumb'); th.classList.add('hidden');
+    var err = f ? validateDocument(f, $('vDocType').value) : '';
+    $('vDocErr').textContent = err;
+    docFile = (f && !err) ? f : null;
+    if (docFile && docFile.type.indexOf('image/') === 0) { docUrl = URL.createObjectURL(docFile); th.src = docUrl; th.classList.remove('hidden'); }
+    docReady();
+  });
+
+  function finishDoc(status){
+    step('vResult');
+    var m = $('vResultMsg');
+    $('vDone').classList.remove('hidden'); $('vRetry').classList.add('hidden'); $('vResultDoc').classList.add('hidden');
+    $('vScore').textContent = '';
+    if (status === 'approved') {
+      m.className = 'v-msg ok'; m.textContent = 'Document accepted. You can now turn on women-only rides.';
+      verif = { method: 'document', status: 'verified', demo: !VERIFICATION_ENDPOINT, at: Date.now() };
+      saveVerif(); setWomenOnly(true);
+    } else if (status === 'pending') {
+      m.className = 'v-msg info'; m.textContent = 'Document received. A person will review it, and women-only rides unlock once it is approved.';
+      verif = { method: 'document', status: 'pending', demo: false, at: Date.now() };
+      womenOnly = false; saveVerif(); renderWomenCard(); refreshWomenView();
+    } else {
+      m.className = 'v-msg info'; m.textContent = 'We could not accept this document. Check that the name and gender are readable and try a clearer photo, or contact support.';
+      $('vRetry').classList.add('hidden'); $('vResultDoc').classList.remove('hidden');
+    }
+  }
+
+  $('vDocSubmit').addEventListener('click', function(){
+    var kind = $('vDocType').value, err = validateDocument(docFile, kind);
+    if (err) { $('vDocErr').textContent = err; return; }
+    var btn = this; btn.disabled = true;
+    if (!VERIFICATION_ENDPOINT) { finishDoc('approved'); return; }   // demo mode
+    var fd = new FormData(); fd.append('document', docFile); fd.append('type', kind);
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var timer = setTimeout(function(){ if (ctl) ctl.abort(); }, 25000);
+    fetch(VERIFICATION_ENDPOINT, { method: 'POST', body: fd, signal: ctl ? ctl.signal : undefined })
+      .then(function(r){ if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function(j){ clearTimeout(timer); var s = parseVerifyReply(j); clearDoc(); finishDoc(s); })
+      .catch(function(){
+        clearTimeout(timer);
+        $('vDocErr').textContent = 'Could not reach the verification service. Check your connection and try again.';
+        btn.disabled = false;
+      });
+  });
+
+  renderWomenCard();
+
+  // =====================================================================
+  // INSTALLABLE APP (PWA) + OFFLINE NOTICE
+  // =====================================================================
+  (function(){
+    var offBar = document.getElementById('offlineBar');
+    function net(){ offBar.classList.toggle('hidden', navigator.onLine !== false); }
+    window.addEventListener('online', net); window.addEventListener('offline', net); net();
+
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(e){ console.warn('Offline mode unavailable:', e); }); });
+    }
+
+    var card = document.getElementById('installCard'), btn = document.getElementById('installBtn'), hint = document.getElementById('installHint');
+    var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    var dismissed = false; try { dismissed = localStorage.getItem('trackee_install_dismissed') === '1'; } catch(e){}
+    var deferred = null;
+    var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    function offer(){ if (!standalone && !dismissed && /^https?:$/.test(location.protocol)) card.classList.remove('hidden'); }
+
+    window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; btn.classList.remove('hidden'); offer(); });
+    window.addEventListener('appinstalled', function(){ deferred = null; card.classList.add('hidden'); });
+    if (isIOS) {   // iPhone Safari has no install prompt: show the manual steps
+      hint.textContent = 'Tap the Share button, then "Add to Home Screen".';
+      btn.classList.add('hidden'); offer();
+    }
+    btn.addEventListener('click', function(){
+      if (!deferred) return;
+      deferred.prompt();
+      deferred.userChoice.then(function(){ deferred = null; card.classList.add('hidden'); });
+    });
+    document.getElementById('installX').addEventListener('click', function(){
+      card.classList.add('hidden'); try { localStorage.setItem('trackee_install_dismissed', '1'); } catch(e){}
+    });
+  })();
+
+  renderList(document.getElementById('pilotList'), mockPilots, {request:true});
+  renderList(document.getElementById('requestList'), mockRequests, {accept:true});
+  applyMode();
+})();
+</script>
+</body>
+</html>
